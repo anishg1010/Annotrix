@@ -27,6 +27,8 @@ def main() -> None:
     ap.add_argument("--batch", type=int, default=16)
     ap.add_argument("--device", default="0", help="'0' for the first GPU, 'cpu' otherwise")
     ap.add_argument("--name", default=None)
+    ap.add_argument("--fliplr", type=float, default=0.5,
+                    help="horizontal-flip probability; use 0 when labels are left/right specific (car parts)")
     args = ap.parse_args()
 
     from ultralytics import YOLO
@@ -47,11 +49,14 @@ def main() -> None:
         patience=15,
         seed=0,
         plots=True,
+        fliplr=args.fliplr,
     )
     best = ROOT / "runs" / name / "weights" / "best.pt"
     weights_dir.mkdir(parents=True, exist_ok=True)
     dest = weights_dir / f"{name}.pt"
     shutil.copy(best, dest)
+    from ultralytics.utils.torch_utils import strip_optimizer
+    strip_optimizer(str(dest))
     print(f"\nSaved fine-tuned detector to {dest}")
     print(f"Evaluate it:  python eval/eval_detector.py --weights {args.model} {dest}")
 

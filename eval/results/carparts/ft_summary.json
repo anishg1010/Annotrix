@@ -1,0 +1,51 @@
+[
+  {
+    "weights": "carparts-yolo11n-cpu.pt",
+    "conf_threshold_for_suggestions": 0.3,
+    "images": 276,
+    "mAP50": 0.7028028065582208,
+    "mAP50_95": 0.5295759229712406,
+    "per_class_AP50": {
+      "back_bumper": 0.8108471306542451,
+      "back_door": 0.6914200581686899,
+      "back_glass": 0.7742240917950691,
+      "back_left_door": 0.7761019939111732,
+      "back_left_light": 0.5252421524994969,
+      "back_light": 0.7303881656191318,
+      "back_right_door": 0.7118728986459272,
+      "back_right_light": 0.6477732632391341,
+      "front_bumper": 0.9267220382032432,
+      "front_door": 0.7681375293061867,
+      "front_glass": 0.937403339536804,
+      "front_left_door": 0.8663030999582082,
+      "front_left_light": 0.8627679838198825,
+      "front_light": 0.7497939223473761,
+      "front_right_door": 0.8157136718109885,
+      "front_right_light": 0.7374826114842631,
+      "hood": 0.9544176256133122,
+      "left_mirror": 0.7605106621434816,
+      "object": 0.0,
+      "right_mirror": 0.7679241514329115,
+      "tailgate": 0.486032531824611,
+      "trunk": 0.382089684675194,
+      "wheel": 0.4812959441497481
+    },
+    "latency_ms_median": 59.5,
+    "actions": {
+      "accept": 1089,
+      "adjust": 107,
+      "relabel": 110,
+      "delete": 369,
+      "draw": 305,
+      "matched_same_class": 1184,
+      "n_gt": 1599,
+      "n_suggested": 1663
+    },
+    "gt_objects_covered_by_correct_suggestion": 0.74,
+    "boxes_to_draw_manual": 1599,
+    "boxes_to_draw_assisted": 305,
+    "total_actions_manual": 1599,
+    "total_actions_assisted": 1980,
+    "unmapped_model_classes_above_conf": {}
+  }
+]

@@ -85,17 +85,25 @@ def gallery(cases: list[tuple], img_dir: Path, names: dict[int, str], path: Path
     plt.close(fig)
 
 
-def evaluate(weights: str, gt: dict, img_dir: Path, conf: float, out_dir: Path) -> dict:
+def evaluate(weights: str, gt: dict, img_dir: Path, conf: float, out_dir: Path,
+             prompts: dict[str, str] | None = None) -> dict:
     from app.ml import Detector, OpenVocabDetector
 
     if "yoloe" in Path(weights).name or "world" in Path(weights).name:
-        # zero-shot: prompt the open-vocabulary model with the class names
+        # zero-shot: prompt the open-vocabulary model with the class names, or with
+        # the plain-language prompts given for some classes (e.g. no_helmet -> "person without helmet")
         ov = OpenVocabDetector(weights)
         names = [c["name"] for c in gt["categories"]]
+        prompts = prompts or {}
+        texts = [prompts.get(n, n.replace("_", " ")) for n in names]
+        back = {t.lower(): n for t, n in zip(texts, names)}
 
         class _ZeroShot:
             def predict(self, path, conf=0.25):
-                return ov.predict(path, conf=conf, labels=names)
+                ds = ov.predict(path, conf=conf, labels=texts)
+                for d in ds:
+                    d.label = back.get(d.label.lower(), d.label)
+                return ds
 
         det = _ZeroShot()
     else:
@@ -164,16 +172,31 @@ def main() -> None:
     ap.add_argument("--weights", nargs="+", default=["yolo11s.pt"])
     ap.add_argument("--conf", type=float, default=0.3, help="threshold at which suggestions are shown in the app")
     ap.add_argument("--limit", type=int, default=0, help="evaluate only the first N test images (quick check)")
+    ap.add_argument("--data", default="", help="YOLO dataset yaml with a test split (default: African Wildlife)")
+    ap.add_argument("--out", default="detector", help="results sub-folder of eval/results")
+    ap.add_argument("--prompt", nargs="*", default=[], metavar="CLASS=TEXT",
+                    help="zero-shot only: text to prompt for a class, e.g. no_helmet='person without helmet'")
     args = ap.parse_args()
+    prompts = dict(p.split("=", 1) for p in args.prompt)
 
-    aw = DATASETS / "african-wildlife"
-    gt = json.loads((aw / "test_gt_coco.json").read_text())
+    if args.data:
+        import yaml
+        from common import yolo_split_to_coco
+
+        cfg = yaml.safe_load(Path(args.data).read_text())
+        aw = Path(cfg["path"]) if Path(cfg["path"]).is_absolute() else Path(args.data).parent
+        names = [cfg["names"][i] for i in sorted(cfg["names"])]
+        gt = yolo_split_to_coco(aw, "test", names)
+    else:
+        aw = DATASETS / "african-wildlife"
+        gt = json.loads((aw / "test_gt_coco.json").read_text())
     if args.limit:
         keep = {im["id"] for im in gt["images"][: args.limit]}
         gt["images"] = [im for im in gt["images"] if im["id"] in keep]
         gt["annotations"] = [a for a in gt["annotations"] if a["image_id"] in keep]
-    out = RESULTS / "detector"
-    results = [evaluate(w, gt, aw / "images" / "test", args.conf, out) for w in args.weights]
+    out = RESULTS / args.out
+    out.mkdir(parents=True, exist_ok=True)
+    results = [evaluate(w, gt, aw / "images" / "test", args.conf, out, prompts) for w in args.weights]
     save_json(results, out / "summary.json")
 
     lines = ["| detector | mAP@0.5 | mAP@0.5:0.95 | " + " | ".join(f"AP50 {c['name']}" for c in gt["categories"])
