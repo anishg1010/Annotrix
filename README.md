@@ -94,6 +94,12 @@ python scripts/finetune.py --device 0                # fine-tune on a GPU (or no
 python eval/eval_detector.py --weights yolo11s.pt data/weights/wildlife-yolo11s.pt
 python eval/effort.py --manual "Study manual" --assisted "Study assisted"   # after the user study
 python eval/study_quality.py eval/results/effort/study_assisted_setB_coco.zip --split test   # label quality of a study export
+python eval/threshold_sweep.py --weights wildlife-yolo11n-cpu.pt   # experiment 1: precision/recall per confidence threshold
+# second domain: car parts
+python scripts/prepare_carparts.py
+python eval/eval_detector.py --data data/datasets/carparts/carparts.yaml --out carparts --weights yoloe-11s-seg.pt
+python scripts/finetune.py --model yolo11n.pt --data data/datasets/carparts/carparts.yaml --epochs 15 --imgsz 512 --device cpu --fliplr 0 --name carparts-yolo11n
+python eval/eval_detector.py --data data/datasets/carparts/carparts.yaml --out carparts --weights carparts-yolo11n.pt
 ```
 
 Results are written to `eval/results/`. The protocol is in [docs/EVALUATION.md](docs/EVALUATION.md).
@@ -109,6 +115,17 @@ Detector results (CPU, African Wildlife test split, 227 images / 375 objects):
 COCO has no buffalo or rhino class, which motivates fine-tuning. With the fine-tuned detector, 93% of test animals get a correct suggestion and only 23 of 375 boxes must be drawn by hand (92 with the stock model).
 
 To use the fine-tuned detector, put the weights in `data/weights/` and create a `.env` file next to `docker-compose.yml` containing `LA_DETECTOR=wildlife-yolo11n-cpu.pt`.
+
+### Second domain: car-part detection
+
+To check that the approach is not specific to wildlife, the same pipeline was repeated on [Ultralytics Carparts-seg](https://docs.ultralytics.com/datasets/segment/carparts-seg/): 23 fine-grained classes (bumpers, doors, lights, mirrors, hood, wheels; front/back and left/right), trained on an 800-image subset and tested on the official 276-image test split (1,599 parts). Horizontal flipping was switched off during training because it would swap left and right labels.
+
+| detector | mAP@0.5 | mAP@0.5:0.95 | parts found (right class) | boxes drawn by hand: manual → assisted | ms/img (CPU) |
+|---|---|---|---|---|---|
+| yoloe-11s-seg.pt (zero-shot, prompted with the 23 names) | 0.018 | 0.010 | 1% | 1599 → 1543 | 353 |
+| carparts-yolo11n-cpu.pt (fine-tuned, 13 epochs on CPU) | **0.703** | **0.530** | **74%** | **1599 → 305** | 60 |
+
+Generic open-vocabulary detection is useless for fine-grained parts, while a nano model fine-tuned on 800 images on a laptop CPU proposes 74% of all parts correctly. Per-class results: `eval/results/carparts/`. Use it in the app with `LA_DETECTOR=carparts-yolo11n-cpu.pt` and labels named like the classes (e.g. `front_bumper, hood, wheel`).
 
 ---
 

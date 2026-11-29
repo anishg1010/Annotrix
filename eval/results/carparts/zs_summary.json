@@ -1,0 +1,51 @@
+[
+  {
+    "weights": "yoloe-11s-seg.pt",
+    "conf_threshold_for_suggestions": 0.3,
+    "images": 276,
+    "mAP50": 0.017972384399553065,
+    "mAP50_95": 0.009810076886197908,
+    "per_class_AP50": {
+      "back_bumper": 0.00463483888341232,
+      "back_door": 3.4438226431338785e-05,
+      "back_glass": 0.03466254337122883,
+      "back_left_door": 0.0,
+      "back_left_light": 0.007129256508500715,
+      "back_light": 0.013244074029938033,
+      "back_right_door": 0.02239011834411231,
+      "back_right_light": 0.006778366204100121,
+      "front_bumper": 0.013329793409626875,
+      "front_door": 0.0,
+      "front_glass": 0.06565810397029874,
+      "front_left_door": 0.0,
+      "front_left_light": 0.00020414412575278147,
+      "front_light": 0.0,
+      "front_right_door": 0.0,
+      "front_right_light": 0.009123183122238521,
+      "hood": 0.01151944865913736,
+      "left_mirror": 0.033776973851231275,
+      "object": 0.0,
+      "right_mirror": 0.11835978679835196,
+      "tailgate": 0.0017154006505771873,
+      "trunk": 0.0,
+      "wheel": 0.07080437103478211
+    },
+    "latency_ms_median": 352.7,
+    "actions": {
+      "accept": 9,
+      "adjust": 3,
+      "relabel": 46,
+      "delete": 65,
+      "draw": 1543,
+      "matched_same_class": 10,
+      "n_gt": 1599,
+      "n_suggested": 121
+    },
+    "gt_objects_covered_by_correct_suggestion": 0.006,
+    "boxes_to_draw_manual": 1599,
+    "boxes_to_draw_assisted": 1543,
+    "total_actions_manual": 1599,
+    "total_actions_assisted": 1666,
+    "unmapped_model_classes_above_conf": {}
+  }
+]
