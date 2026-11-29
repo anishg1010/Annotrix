@@ -1,0 +1,43 @@
+[
+  {
+    "n_train": 25,
+    "mAP50": 0.04,
+    "mAP50_95": 0.022,
+    "found": 0.066,
+    "boxes_to_draw": 1372,
+    "boxes_total": 1599
+  },
+  {
+    "n_train": 50,
+    "mAP50": 0.082,
+    "mAP50_95": 0.046,
+    "found": 0.182,
+    "boxes_to_draw": 1116,
+    "boxes_total": 1599
+  },
+  {
+    "n_train": 100,
+    "mAP50": 0.183,
+    "mAP50_95": 0.111,
+    "found": 0.258,
+    "boxes_to_draw": 973,
+    "boxes_total": 1599
+  },
+  {
+    "n_train": 200,
+    "mAP50": 0.331,
+    "mAP50_95": 0.222,
+    "found": 0.416,
+    "boxes_to_draw": 733,
+    "boxes_total": 1599
+  },
+  {
+    "n_train": 800,
+    "mAP50": 0.703,
+    "mAP50_95": 0.53,
+    "found": 0.74,
+    "boxes_to_draw": 305,
+    "boxes_total": 1599,
+    "note": "13 epochs (run of section 5.7)"
+  }
+]

@@ -1,8 +1,16 @@
 # Annotrix — AI-assisted image annotation
 
-A web app that makes drawing bounding boxes and masks faster by putting computer-vision models
-inside the labelling loop. Built from scratch for the *AI Vision* module (SRH Hochschule Heidelberg,
+A general-purpose web app for labelling images of **any domain** with **your own labels**, made faster by
+putting computer-vision models inside the labelling loop. Built from scratch for the *AI Vision* module (SRH Hochschule Heidelberg,
 Prof. Dr.-Ing. Binh Vu) — no existing annotation tool is forked or wrapped.
+
+**AI assistance that works on new image types and new classes.** Nothing is tied to one dataset: every
+project has its own images and its own label list (typed by the user, editable at any time). Three layers of
+assistance cover any domain:
+
+1. **Click-to-segment** works on any object in any image (class-agnostic Segment Anything).
+2. **Suggestions from label names** from the first image: 80 everyday classes from a COCO-pretrained detector, any other typed label zero-shot (YOLOE).
+3. **Train a model on my labels**: after labelling some images, one button fine-tunes a detector on the project's own labels; it then suggests boxes for that project. This is what makes specialised domains work (car parts: zero-shot mAP@0.5 0.02 → 0.70).
 
 **AI assistance, integrated in the editor**
 
@@ -13,6 +21,8 @@ Prof. Dr.-Ing. Binh Vu) — no existing annotation tool is forked or wrapped.
 | **Fit mask to box** — `R` turns any selected box into a mask and tightens the box | same | Getting pixel-tight boxes |
 | **Type any label** — labels the trained detector knows use it; any other label (e.g. `car, person, backpack`) is detected zero-shot from its name | YOLOE (open-vocabulary, MobileCLIP text encoder) | Being limited to the detector's trained classes |
 | **Batch pre-label** — one button runs the detector over all unfinished images in the background; images then open with suggestions already in place | YOLO11 | Waiting for the model on every image |
+| **Train a model on my labels** — on the project page; fine-tunes on the project's finished images in the background (80/20 split, live epoch and validation mAP, stop button) and makes the result the project's detector | YOLO11n fine-tuned with Ultralytics | Zero-shot failing on specialised classes |
+| **Per-project model** — each project picks its detector: generic COCO, a model trained in the app, or any weights file | — | One installation serving many domains |
 | **Image enhancement** — brightness, contrast and auto-contrast (histogram equalization, `E`) for dark or hazy photos; display only, the models see the original | — (image processing) | Missing animals in shadow or at dusk |
 
 Plus: projects with label sets, drag-and-drop upload, zoom/pan, move/resize, relabel with `1–9`,
@@ -67,10 +77,11 @@ Tests: `cd backend && pytest -q` (add `-m "not models"` to skip the tests that l
 
 ## Using it
 
-1. **Create a project** with a label list (e.g. `buffalo, elephant, rhino, zebra`). Mode `assisted` shows the AI tools; `manual` hides them (baseline for the study).
+1. **Create a project** with your own label list (e.g. `car, person, traffic light` or `crack, rust, dent`). Mode `assisted` shows the AI tools; `manual` hides them (baseline for the study).
 2. **Upload** images by drag and drop.
 3. **Annotate.** Suggestions appear dashed. `A` accepts all, double-click accepts one, `Del` rejects. `S` = smart segment, `B` = draw box, `V` = select/move/resize, `1–9` = label, `R` = fit mask to box, `Enter` = save & next.
-4. **Export** COCO / YOLO / YOLO-seg as a zip with the images.
+4. **Train a model on my labels** (project page) once some images are done, to get better suggestions on the rest.
+5. **Export** COCO / YOLO / YOLO-seg as a zip with the images.
 
 | Key | Action | Key | Action |
 |---|---|---|---|
@@ -94,6 +105,13 @@ python scripts/finetune.py --device 0                # fine-tune on a GPU (or no
 python eval/eval_detector.py --weights yolo11s.pt data/weights/wildlife-yolo11s.pt
 python eval/effort.py --manual "Study manual" --assisted "Study assisted"   # after the user study
 python eval/study_quality.py eval/results/effort/study_assisted_setB_coco.zip --split test   # label quality of a study export
+python eval/threshold_sweep.py --weights wildlife-yolo11n-cpu.pt   # experiment 1: precision/recall per confidence threshold
+# second domain: car parts
+python scripts/prepare_carparts.py
+python eval/eval_detector.py --data data/datasets/carparts/carparts.yaml --out carparts --weights yoloe-11s-seg.pt
+python scripts/finetune.py --model yolo11n.pt --data data/datasets/carparts/carparts.yaml --epochs 15 --imgsz 512 --device cpu --fliplr 0 --name carparts-yolo11n
+python eval/eval_detector.py --data data/datasets/carparts/carparts.yaml --out carparts --weights carparts-yolo11n.pt
+python eval/learning_curve.py --sizes 25 50 100 200 --epochs 15 --imgsz 512 --no-flip   # how many labels a new domain needs
 ```
 
 Results are written to `eval/results/`. The protocol is in [docs/EVALUATION.md](docs/EVALUATION.md).
@@ -108,7 +126,20 @@ Detector results (CPU, African Wildlife test split, 227 images / 375 objects):
 
 COCO has no buffalo or rhino class, which motivates fine-tuning. With the fine-tuned detector, 93% of test animals get a correct suggestion and only 23 of 375 boxes must be drawn by hand (92 with the stock model).
 
-To use the fine-tuned detector, put the weights in `data/weights/` and create a `.env` file next to `docker-compose.yml` containing `LA_DETECTOR=wildlife-yolo11n-cpu.pt`.
+To use a downloaded model (e.g. the fine-tuned wildlife detector), put the weights in `data/weights/` and pick them in the project's *Detector* drop-down. `LA_DETECTOR` only changes the generic default for all projects.
+
+### Second domain: car-part detection
+
+To check that the approach is not specific to wildlife, the same pipeline was repeated on [Ultralytics Carparts-seg](https://docs.ultralytics.com/datasets/segment/carparts-seg/): 23 fine-grained classes (bumpers, doors, lights, mirrors, hood, wheels; front/back and left/right), trained on an 800-image subset and tested on the official 276-image test split (1,599 parts). Horizontal flipping was switched off during training because it would swap left and right labels.
+
+| detector | mAP@0.5 | mAP@0.5:0.95 | parts found (right class) | boxes drawn by hand: manual → assisted | ms/img (CPU) |
+|---|---|---|---|---|---|
+| yoloe-11s-seg.pt (zero-shot, prompted with the 23 names) | 0.018 | 0.010 | 1% | 1599 → 1543 | 353 |
+| carparts-yolo11n-cpu.pt (fine-tuned, 13 epochs on CPU) | **0.703** | **0.530** | **74%** | **1599 → 305** | 60 |
+
+Labels needed (same model, 15 epochs): 25 images → mAP@0.5 0.04, 50 → 0.08, 100 → 0.18, 200 → 0.33, 800 → 0.70 (`eval/results/carparts/learning_curve.json`).
+
+Generic open-vocabulary detection is useless for fine-grained parts, while a nano model fine-tuned on 800 images on a laptop CPU proposes 74% of all parts correctly. Per-class results: `eval/results/carparts/`. In the app, the same training runs from the project page (*Train a model on my labels*); a ready model can also be selected per project in the *Detector* drop-down.
 
 ---
 
