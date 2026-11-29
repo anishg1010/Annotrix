@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, ImageInfo, PrelabelStatus, Project } from "../api";
+import { api, ImageInfo, ModelInfo, PrelabelStatus, Project, TrainStatus } from "../api";
 
 export default function ProjectPage() {
   const pid = Number(useParams().pid);
@@ -15,6 +15,10 @@ export default function ProjectPage() {
   const [format, setFormat] = useState("coco");
   const [onlyDone, setOnlyDone] = useState(true);
   const [job, setJob] = useState<PrelabelStatus | null>(null);
+  const [train, setTrain] = useState<TrainStatus | null>(null);
+  const [models, setModels] = useState<{ default: string; models: { weights: string; info: ModelInfo | null }[] } | null>(null);
+  const [epochs, setEpochs] = useState(30);
+  const [noFlip, setNoFlip] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -39,6 +43,47 @@ export default function ProjectPage() {
     }, 1000);
     return () => clearInterval(t);
   }, [job?.running, pid, load]);
+
+  // train on my labels: status, polling while it runs, the models a project can use
+  const loadModels = useCallback(() => {
+    api.models().then(setModels).catch(() => {});
+    api.trainStatus(pid).then(setTrain).catch(() => {});
+  }, [pid]);
+  useEffect(() => { loadModels(); }, [loadModels]);
+  useEffect(() => {
+    if (!train?.running) return;
+    const t = setInterval(() => {
+      api.trainStatus(pid).then((j) => {
+        setTrain(j);
+        if (!j.running) {
+          load().catch(() => {});
+          loadModels();
+          if (j.weights) setMsg(`Training finished: suggestions in this project now come from ${j.weights}.`);
+        }
+      }).catch(() => {});
+    }, 2000);
+    return () => clearInterval(t);
+  }, [train?.running, pid, load, loadModels]);
+
+  async function startTraining() {
+    setMsg("");
+    try {
+      setTrain(await api.train(pid, { epochs, imgsz: 640, fliplr: !noFlip }));
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  }
+
+  async function chooseModel(weights: string) {
+    try {
+      const p = await api.updateProject(pid, { detector: weights });
+      setProject({ ...project!, ...p });
+      await load();
+      setMsg(weights ? `This project now uses ${weights}.` : "This project now uses the generic detector.");
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  }
 
   async function startPrelabel() {
     setMsg("");
@@ -196,6 +241,76 @@ export default function ProjectPage() {
             <div className="progress"><div style={{ width: `${(100 * job.done) / job.total}%` }} /></div>
           )}
           {job?.error && <p className="error">{job.error}</p>}
+        </section>
+      )}
+
+      {project.mode === "assisted" && (
+        <section className="panel">
+          <h2>AI model for this project</h2>
+          <p className="muted">
+            Suggestions for labels the model below knows come from it; any other label is detected zero-shot from
+            its name. Zero-shot works for everyday objects but not for specialised classes, so once some images are
+            labelled, <b>train a model on your own labels</b>: it learns this project's image type and classes.
+          </p>
+          <div className="form">
+            <label>
+              Detector
+              <select value={project.detector ?? ""} onChange={(e) => chooseModel(e.target.value)} disabled={!!train?.running}>
+                <option value="">Generic: {models?.default ?? "COCO-pretrained"} (80 everyday classes)</option>
+                {models?.models.filter((m) => m.weights !== models.default).map((m) => (
+                  <option key={m.weights} value={m.weights}>
+                    {m.weights}
+                    {m.info ? ` · trained here on ${m.info.n_train + m.info.n_val} images · ${m.info.names.length} labels` +
+                      (m.info.best_map50 != null ? ` · val mAP50 ${m.info.best_map50.toFixed(2)}` : "") : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {project.model_info && (
+              <p className="muted small mono">
+                Trained {project.model_info.trained_at} on {project.model_info.n_train} images (validated on{" "}
+                {project.model_info.n_val}, {project.model_info.n_boxes} boxes) · labels{" "}
+                {project.model_info.names.join(", ")}
+                {project.model_info.best_map50 != null && ` · validation mAP50 ${project.model_info.best_map50.toFixed(2)}`}
+              </p>
+            )}
+          </div>
+          <h3>Train on my labels</h3>
+          <p className="muted small">
+            Uses every image marked done ({train?.n_done ?? done} so far, at least {train?.min_images ?? 8}); 20% are
+            held out to measure the model. A few minutes on a CPU for ~100 images, much faster on a GPU. You can keep
+            annotating meanwhile.
+          </p>
+          <div className="row gap">
+            <label className="check">
+              Epochs{" "}
+              <input type="number" min={1} max={300} value={epochs} style={{ width: 70 }}
+                onChange={(e) => setEpochs(Math.max(1, Number(e.target.value) || 1))} />
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={noFlip} onChange={(e) => setNoFlip(e.target.checked)} />
+              Labels depend on left/right (no mirror augmentation)
+            </label>
+          </div>
+          <div className="row gap">
+            <button className="btn primary" onClick={startTraining}
+              disabled={!!train?.running || (train ? train.n_done < train.min_images : done < 8)}>
+              {train?.running ? "Training…" : "Train a model on my labels"}
+            </button>
+            {train?.running && <button className="btn" onClick={() => api.cancelTrain(pid)}>Stop</button>}
+            <span className="mono muted small">
+              {train?.running
+                ? `epoch ${train.epoch}/${train.epochs} · ${train.n_train} train / ${train.n_val} val images` +
+                  (train.map50 != null ? ` · val mAP50 ${train.map50.toFixed(2)}` : "")
+                : train?.weights
+                  ? `last run: ${train.epoch} epochs · best val mAP50 ${train.best_map50?.toFixed(2) ?? "–"} → ${train.weights}`
+                  : ""}
+            </span>
+          </div>
+          {train?.running && !!train.epochs && (
+            <div className="progress"><div style={{ width: `${(100 * (train.epoch ?? 0)) / train.epochs}%` }} /></div>
+          )}
+          {train?.error && <p className="error">{train.error}</p>}
         </section>
       )}
 

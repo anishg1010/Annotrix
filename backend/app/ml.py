@@ -229,17 +229,30 @@ class Segmenter:
 
 # --------------------------------------------------------------------------- registry
 
-_detector: Optional[Detector] = None
+_detector: Optional[Detector] = None  # the default (generic) detector
+_detectors: dict[str, Detector] = {}  # per-project detectors, keyed by weights file
 _segmenter: Optional[Segmenter] = None
 _open_vocab: Optional[OpenVocabDetector] = None
 
 
-def detector() -> Detector:
+def detector(weights: Optional[str] = None) -> Detector:
+    """The default detector, or a project's own detector when `weights` is given."""
     global _detector
     with _lock:
-        if _detector is None:
-            _detector = Detector(config.DETECTOR_WEIGHTS)
-        return _detector
+        if not weights or weights == config.DETECTOR_WEIGHTS:
+            if _detector is None:
+                _detector = Detector(config.DETECTOR_WEIGHTS)
+            return _detector
+        d = _detectors.get(weights)
+        if d is None:
+            d = _detectors[weights] = Detector(weights)
+        return d
+
+
+def forget_detector(weights: str) -> None:
+    """Drop a cached project detector (e.g. after its weights were replaced)."""
+    with _lock:
+        _detectors.pop(weights, None)
 
 
 def open_vocab() -> Optional[OpenVocabDetector]:
@@ -252,11 +265,16 @@ def open_vocab() -> Optional[OpenVocabDetector]:
         return _open_vocab
 
 
-def detect_labels(image_path: Path, conf: float, labels: Optional[list[str]]) -> tuple[list[Detection], list[str]]:
-    """Hybrid detection: labels the trained detector knows go to it; any other
+def detect_labels(
+    image_path: Path, conf: float, labels: Optional[list[str]], weights: Optional[str] = None
+) -> tuple[list[Detection], list[str]]:
+    """Hybrid detection: labels the closed-set detector knows go to it; any other
     label is detected zero-shot by the open-vocabulary model.
+
+    The closed-set detector is the project's own model when it has one (`weights`,
+    e.g. trained in the app on the project's labels), otherwise the generic default.
     Returns the detections and the names of the models that were used."""
-    det = detector()
+    det = detector(weights)
     if not labels:
         return det.predict(image_path, conf=conf), [det.weights]
     known = {n.lower() for n in det.names.values()}
