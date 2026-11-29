@@ -7,9 +7,40 @@ export interface Project {
   name: string;
   labels: string[];
   mode: Mode;
+  detector?: string | null;
+  model_info?: ModelInfo | null;
   created_at: string;
   n_images?: number;
   n_done?: number;
+}
+
+export interface ModelInfo {
+  names: string[];
+  n_train: number;
+  n_val: number;
+  n_boxes: number;
+  epoch: number;
+  epochs: number;
+  map50: number | null;
+  best_map50: number | null;
+  trained_at: string;
+  project_id: number;
+}
+
+export interface TrainStatus {
+  running: boolean;
+  epoch?: number;
+  epochs?: number;
+  map50?: number | null;
+  best_map50?: number | null;
+  n_train?: number;
+  n_val?: number;
+  n_boxes?: number;
+  error?: string | null;
+  weights?: string | null;
+  cancel?: boolean;
+  n_done: number;
+  min_images: number;
 }
 
 export interface ImageInfo {
@@ -108,7 +139,7 @@ export const api = {
   project: (id: number) => req<Project>(`/api/projects/${id}`),
   createProject: (p: { name: string; labels: string[]; mode: Mode }) =>
     req<Project>("/api/projects", json("POST", p)),
-  updateProject: (id: number, p: Partial<Pick<Project, "name" | "labels" | "mode">>) =>
+  updateProject: (id: number, p: Partial<Pick<Project, "name" | "labels" | "mode" | "detector">>) =>
     req<Project>(`/api/projects/${id}`, json("PATCH", p)),
   deleteProject: (id: number) => req<void>(`/api/projects/${id}`, { method: "DELETE" }),
   images: (pid: number) => req<ImageInfo[]>(`/api/projects/${pid}/images`),
@@ -138,6 +169,12 @@ export const api = {
   cancelPrelabel: (pid: number) => req<void>(`/api/projects/${pid}/ai/prelabel`, { method: "DELETE" }),
   suggestions: (iid: number) =>
     req<{ suggestions: Suggestion[]; model: string | null }>(`/api/images/${iid}/suggestions`),
+  models: () =>
+    req<{ default: string; open_vocab: string; models: { weights: string; info: ModelInfo | null }[] }>("/api/models"),
+  train: (pid: number, body: { epochs: number; imgsz: number; fliplr: boolean }) =>
+    req<TrainStatus>(`/api/projects/${pid}/train`, json("POST", body)),
+  trainStatus: (pid: number) => req<TrainStatus>(`/api/projects/${pid}/train`),
+  cancelTrain: (pid: number) => req<void>(`/api/projects/${pid}/train`, { method: "DELETE" }),
   stats: (pid: number) => req<Record<string, Record<string, number>>>(`/api/projects/${pid}/stats`),
   exportUrl: (pid: number, format: string, onlyDone: boolean) =>
     `/api/projects/${pid}/export?format=${format}&only_done=${onlyDone}`,

@@ -5,7 +5,7 @@ import { api, Mode, Project } from "../api";
 export default function Projects() {
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [name, setName] = useState("");
-  const [labels, setLabels] = useState("buffalo, elephant, rhino, zebra");
+  const [labels, setLabels] = useState("");
   const [mode, setMode] = useState<Mode>("assisted");
   const [error, setError] = useState("");
   const [health, setHealth] = useState<{ device: string; detector: string; segmenter: string } | null>(null);
@@ -37,7 +37,7 @@ export default function Projects() {
       <section className="panel">
         <h1>Projects</h1>
         <p className="muted">
-          A project is a set of images with one label list. Use <b>assisted</b> mode for normal work; create a
+          A project is a set of images of any kind with its own label list. Use <b>assisted</b> mode for normal work; create a
           second project in <b>manual</b> mode (AI tools hidden) to measure how much time the AI saves.
         </p>
         {projects === null ? (
@@ -72,14 +72,17 @@ export default function Projects() {
         <form onSubmit={create} className="form">
           <label>
             Name
-            <input value={name} onChange={(e) => setName(e.target.value)} required placeholder="Wildlife — assisted" />
+            <input value={name} onChange={(e) => setName(e.target.value)} required placeholder="e.g. Street scenes, X-ray study, Product photos" />
           </label>
           <label>
             Labels (comma separated)
-            <input value={labels} onChange={(e) => setLabels(e.target.value)} />
+            <input value={labels} onChange={(e) => setLabels(e.target.value)}
+              placeholder="your own classes, e.g. car, person, traffic light" />
             <span className="small">
-              Any words work: labels the trained detector knows use it; any other label (e.g. "car, person,
-              backpack") is detected zero-shot by an open-vocabulary model from its name.
+              Any words work, and you can change them later. AI suggestions start immediately: everyday
+              objects come from a COCO-pretrained detector, any other label is found zero-shot from its name.
+              Click-to-segment works on any object. Once some images are labelled, train a model on your own
+              labels from the project page.
             </span>
           </label>
           <label>

@@ -19,7 +19,7 @@ from PIL import ImageOps
 from pydantic import BaseModel, Field
 from sqlmodel import Session, func, select
 
-from . import config, ml
+from . import config, ml, training
 from .db import Annotation, Image, Project, Suggestion, WorkSession, engine, get_session, utcnow
 from .export import export_zip
 
@@ -39,6 +39,15 @@ class ProjectPatch(BaseModel):
     name: Optional[str] = None
     labels: Optional[list[str]] = None
     mode: Optional[str] = None
+    detector: Optional[str] = None  # weights file in the weights folder; "" = generic default
+
+
+class TrainIn(BaseModel):
+    epochs: int = Field(30, ge=1, le=300)
+    imgsz: int = Field(640, ge=320, le=1280)
+    # horizontal flips double the variety of the data, but must be off when labels
+    # depend on left/right (e.g. "left mirror")
+    fliplr: bool = True
 
 
 class AnnotationIn(BaseModel):
@@ -140,6 +149,13 @@ def detector_info():
     return {"weights": d.weights, "classes": list(d.names.values())}
 
 
+@app.get("/api/models")
+def list_models():
+    """The generic default detector and the detectors a project can switch to."""
+    return {"default": config.DETECTOR_WEIGHTS, "open_vocab": config.OPEN_VOCAB_WEIGHTS,
+            "models": training.available_models()}
+
+
 @app.post("/api/models/detector")
 def set_detector(body: DetectorIn):
     try:
@@ -177,7 +193,8 @@ def create_project(body: ProjectIn, s: Session = Depends(get_session)):
 
 @app.get("/api/projects/{pid}")
 def get_project(pid: int, s: Session = Depends(get_session)):
-    return _project(s, pid)
+    p = _project(s, pid)
+    return {**p.model_dump(), "model_info": training.model_info(p.detector)}
 
 
 @app.patch("/api/projects/{pid}")
@@ -191,6 +208,11 @@ def patch_project(pid: int, body: ProjectPatch, s: Session = Depends(get_session
         if body.mode not in ("assisted", "manual"):
             raise HTTPException(422, "mode must be 'assisted' or 'manual'")
         p.mode = body.mode
+    if body.detector is not None:
+        w = Path(body.detector).name or None  # only files inside the weights folder
+        if w and not (config.WEIGHTS_DIR / w).is_file():
+            raise HTTPException(422, f"no model file {w} in the weights folder")
+        p.detector = w
     s.add(p)
     s.commit()
     s.refresh(p)
@@ -373,7 +395,7 @@ def ai_detect(iid: int, body: DetectIn = DetectIn(), s: Session = Depends(get_se
     labels = project.labels if (body.only_project_labels and project.labels) else None
     t0 = time.perf_counter()
     with ml.infer_lock:
-        dets, used = ml.detect_labels(config.IMAGES_DIR / im.stored_name, body.conf, labels)
+        dets, used = ml.detect_labels(config.IMAGES_DIR / im.stored_name, body.conf, labels, project.detector)
     return {
         "model": " + ".join(used),
         "ms": round((time.perf_counter() - t0) * 1000),
@@ -420,6 +442,7 @@ def _prelabel_worker(pid: int, image_ids: list[int], conf: float) -> None:
         with DBSession(engine()) as s:
             project = s.get(Project, pid)
             labels = project.labels or None
+            weights = project.detector
             for iid in image_ids:
                 if job.get("cancel"):
                     break
@@ -429,7 +452,7 @@ def _prelabel_worker(pid: int, image_ids: list[int], conf: float) -> None:
                     job["done"] += 1
                     continue
                 with ml.infer_lock:
-                    dets, _used = ml.detect_labels(config.IMAGES_DIR / im.stored_name, conf, labels)
+                    dets, _used = ml.detect_labels(config.IMAGES_DIR / im.stored_name, conf, labels, weights)
                 for g in s.exec(select(Suggestion).where(Suggestion.image_id == iid)).all():
                     s.delete(g)
                 for d in dets:
@@ -491,6 +514,58 @@ def image_suggestions(iid: int, s: Session = Depends(get_session)):
     rows = s.exec(select(Suggestion).where(Suggestion.image_id == iid).order_by(Suggestion.id)).all()
     return {"suggestions": [{"label": r.label, "score": r.score, "x": r.x, "y": r.y, "w": r.w, "h": r.h} for r in rows],
             "model": rows[0].model if rows else None}
+
+
+# --------------------------------------------------------------------------- train on my labels
+
+
+def _set_project_detector(pid: int, weights: str) -> None:
+    from sqlmodel import Session as DBSession
+
+    with DBSession(engine()) as s:
+        p = s.get(Project, pid)
+        if p is not None:
+            p.detector = weights
+            s.add(p)
+            s.commit()
+    ml.forget_detector(weights)
+
+
+@app.post("/api/projects/{pid}/train", status_code=202)
+def start_training(pid: int, body: TrainIn = TrainIn(), s: Session = Depends(get_session)):
+    """Fine-tune a detector on this project's finished images in the background. When
+    it finishes, the new model becomes the project's detector for suggestions."""
+    p = _project(s, pid)
+    images = s.exec(select(Image).where(Image.project_id == pid, Image.status == "done").order_by(Image.id)).all()
+    if len(images) < training.MIN_IMAGES:
+        raise HTTPException(422, f"label at least {training.MIN_IMAGES} images (marked done) first; "
+                                 f"this project has {len(images)}")
+    ids = [im.id for im in images]
+    anns: dict[int, list[Annotation]] = {}
+    for a in s.exec(select(Annotation).where(Annotation.image_id.in_(ids))).all():
+        anns.setdefault(a.image_id, []).append(a)
+    if not anns:
+        raise HTTPException(422, "the finished images have no boxes to learn from")
+    try:
+        return training.start(pid, p, images, anns, body.epochs, body.imgsz, body.fliplr, _set_project_detector)
+    except RuntimeError as e:
+        raise HTTPException(409, str(e))
+
+
+@app.get("/api/projects/{pid}/train")
+def training_status(pid: int, s: Session = Depends(get_session)):
+    _project(s, pid)
+    n_done = s.exec(select(func.count()).select_from(Image).where(Image.project_id == pid, Image.status == "done")).one()
+    job = dict(training.jobs.get(pid, {"running": False}))
+    job.update(n_done=n_done, min_images=training.MIN_IMAGES)
+    return job
+
+
+@app.delete("/api/projects/{pid}/train", status_code=204)
+def cancel_training(pid: int):
+    if pid in training.jobs:
+        training.jobs[pid]["cancel"] = True
+    return Response(status_code=204)
 
 
 # --------------------------------------------------------------------------- export & stats

@@ -20,6 +20,9 @@ class Project(SQLModel, table=True):
     labels: list[str] = Field(default_factory=list, sa_column=Column(JSON))
     # "assisted" shows the AI tools, "manual" hides them (used for the effort study).
     mode: str = "assisted"
+    # The project's own closed-set detector (a weights file in the weights folder),
+    # e.g. one trained in the app on this project's labels. None = the generic default.
+    detector: Optional[str] = None
     created_at: datetime = Field(default_factory=utcnow)
 
 
@@ -104,7 +107,18 @@ def engine():
             f"sqlite:///{config.DB_PATH}", connect_args={"check_same_thread": False}
         )
         SQLModel.metadata.create_all(_engine)
+        _migrate(_engine)
     return _engine
+
+
+def _migrate(eng) -> None:
+    """Add columns introduced after a database was created (SQLite has no auto-migration)."""
+    from sqlalchemy import inspect, text
+
+    cols = {c["name"] for c in inspect(eng).get_columns("project")}
+    if "detector" not in cols:
+        with eng.begin() as con:
+            con.execute(text("ALTER TABLE project ADD COLUMN detector VARCHAR"))
 
 
 def reset_engine() -> None:
