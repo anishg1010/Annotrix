@@ -1,0 +1,8 @@
+{
+  "gpu": "NVIDIA H200 NVL (SRH Data Lab)",
+  "notebook": "notebooks/gpu_training.ipynb",
+  "evaluated_with": "Ultralytics validator, test split (276 images, 1599 parts)",
+  "carparts-yolo11n-gpu": {"train_images": 3156, "train_minutes": 52.5, "epochs": 60, "imgsz": 640, "test_mAP50": 0.868, "test_mAP50_95": 0.729},
+  "carparts-yolo11s-gpu": {"train_images": 3156, "train_minutes": 50.6, "epochs": 60, "imgsz": 640, "test_mAP50": 0.866, "test_mAP50_95": 0.743},
+  "signature-30img-gpu": {"n_train": 24, "n_val": 6, "train_minutes": 1.06, "epochs": 30, "test_images": 35, "test_mAP50": 0.805, "test_mAP50_95": 0.626}
+}

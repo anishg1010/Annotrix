@@ -137,6 +137,15 @@ To check that the approach is not specific to wildlife, the same pipeline was re
 | yoloe-11s-seg.pt (zero-shot, prompted with the 23 names) | 0.018 | 0.010 | 1% | 1599 → 1543 | 353 |
 | carparts-yolo11n-cpu.pt (fine-tuned, 13 epochs on CPU) | **0.703** | **0.530** | **74%** | **1599 → 305** | 60 |
 
+Trained on the full training set on a GPU (NVIDIA H200, `notebooks/gpu_training.ipynb`, 3,156 images, 640 px, 60 epochs; Ultralytics validator on the same test split):
+
+| model | test mAP@0.5 | test mAP@0.5:0.95 | training time |
+|---|---|---|---|
+| carparts-yolo11n-gpu.pt | **0.868** | 0.729 | 52 min |
+| carparts-yolo11s-gpu.pt | 0.866 | **0.743** | 51 min |
+
+"Train a model on my labels" on 24 signature photos (30 epochs) takes about 1 minute on the same GPU (test mAP@0.5 0.81 on 35 unseen photos). Results: `eval/results/carparts/gpu_results.json`.
+
 Labels needed (same model, 15 epochs): 25 images → mAP@0.5 0.04, 50 → 0.08, 100 → 0.18, 200 → 0.33, 800 → 0.70 (`eval/results/carparts/learning_curve.json`).
 
 Generic open-vocabulary detection is useless for fine-grained parts, while a nano model fine-tuned on 800 images on a laptop CPU proposes 74% of all parts correctly. Per-class results: `eval/results/carparts/`. In the app, the same training runs from the project page (*Train a model on my labels*); a ready model can also be selected per project in the *Detector* drop-down.
